@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AppointmentReminders;
 use App\Support\CacheVersion;
 use App\Support\Paging;
 use App\Http\Controllers\Controller;
@@ -600,6 +601,31 @@ class AppointmentController extends Controller
             'appointment' => $appointment->load(['service', Appointment::staffRelation()]),
         ]);
 
+    }
+
+    /**
+     * POST /api/appointments/{appointment}/send-reminder
+     * Manually fire the 1-hour reminder (patient notification + email, staff
+     * heads-up) for a confirmed appointment — the same code path the scheduler
+     * uses, so staff can demonstrate or resend a reminder on demand.
+     */
+    public function sendReminderNow(Request $request, Appointment $appointment): JsonResponse
+    {
+        $user = $request->user();
+        if (! Roles::canAccessCare($user, $appointment->appointment_type)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        if ($appointment->status !== 'confirmed') {
+            return response()->json(['message' => 'Reminders can only be sent for confirmed appointments.'], 422);
+        }
+
+        $sent = AppointmentReminders::sendNow($appointment);
+
+        return response()->json([
+            'message' => $sent > 0 ? '1-hour reminder sent.' : 'Reminder could not be sent (no patient account).',
+            'sent'    => $sent,
+        ]);
     }
 
     /**

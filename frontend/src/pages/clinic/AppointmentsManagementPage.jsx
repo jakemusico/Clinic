@@ -182,6 +182,7 @@ export default function AppointmentsManagementPage() {
   const [total, setTotal]             = useState(0)
   const [statusCounts, setStatusCounts] = useState({})
   const [range, setRange]             = useState(defaultRange)
+  const [sendingReminderId, setSendingReminderId] = useState(null)
 
   const load = async () => {
     setLoading(true)
@@ -230,6 +231,19 @@ export default function AppointmentsManagementPage() {
       toast.success(`Appointment marked as ${status}.`)
       window.dispatchEvent(new Event('appointments-updated'))
     } catch { toast.error(`Failed to mark appointment as ${status}.`) }
+  }
+
+  const handleSendReminder = async (a) => {
+    setSendingReminderId(a.id)
+    try {
+      const { data } = await appointmentsApi.sendReminder(a.id)
+      toast.success(data.message || 'Reminder sent.')
+      window.dispatchEvent(new Event('appointments-updated'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to send reminder.')
+    } finally {
+      setSendingReminderId(null)
+    }
   }
 
   const handleRescheduled = (updated) => {
@@ -392,6 +406,18 @@ export default function AppointmentsManagementPage() {
                                   Cancel
                                 </button>
                               </>
+                            )}
+
+                            {a.status === 'confirmed' && (
+                              <button
+                                className="btn-secondary"
+                                style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                                title="Send the 1-hour reminder now (notification + email)"
+                                disabled={sendingReminderId === a.id}
+                                onClick={() => handleSendReminder(a)}
+                              >
+                                {sendingReminderId === a.id ? <span className="btn-spinner" /> : 'Send Reminder'}
+                              </button>
                             )}
 
                             {a.status === 'confirmed' && canConsult && (

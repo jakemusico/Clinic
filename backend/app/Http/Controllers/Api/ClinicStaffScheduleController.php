@@ -115,7 +115,7 @@ class ClinicStaffScheduleController extends Controller
 
         return response()->json([
             'message'  => 'Schedule created successfully.',
-            'schedule' => $schedule->load('user:id,name,email,role'),
+            'schedule' => $schedule->load('user:id,name,email,role_id'),
         ], 201);
     }
 
@@ -176,7 +176,7 @@ class ClinicStaffScheduleController extends Controller
 
         return response()->json([
             'message'  => 'Schedule updated successfully.',
-            'schedule' => $clinicStaffSchedule->fresh()->load('user:id,name,email,role'),
+            'schedule' => $clinicStaffSchedule->fresh()->load('user:id,name,email,role_id'),
         ]);
     }
 
@@ -499,7 +499,7 @@ class ClinicStaffScheduleController extends Controller
 
         return response()->json([
             'message'       => 'Unavailable date marked.',
-            'unavailability' => $record->load('user:id,name,email,role'),
+            'unavailability' => $record->load('user:id,name,email,role_id'),
         ], 201);
     }
 

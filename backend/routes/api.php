@@ -129,6 +129,7 @@ Route::middleware(['auth:sanctum', 'active', 'password.changed'])->group(functio
     Route::post('appointments',             [AppointmentController::class, 'store'])->middleware('throttle:booking');
     Route::put('appointments/{appointment}/reschedule', [AppointmentController::class, 'reschedule']);
     Route::patch('appointments/{appointment}/status',   [AppointmentController::class, 'updateStatus']);
+    Route::post('appointments/{appointment}/send-reminder', [AppointmentController::class, 'sendReminderNow'])->middleware('role:clinic_staff,dentist,admin');
     Route::patch('appointments/{appointment}/read',     [AppointmentController::class, 'markRead']);
 
     // Staff lookup for booking selection

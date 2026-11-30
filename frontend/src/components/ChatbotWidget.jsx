@@ -587,6 +587,9 @@ function ChatbotWidgetInner() {
 
   // ── Live Chat State ───────────────────────────────────────────
   const [conversation, setConversation] = useState(null)
+  // Id of the thread currently loaded in chatMessages — used to detect a
+  // thread switch (nurse <-> dentist) so stale messages are never merged in.
+  const conversationIdRef = useRef(null)
   const [chatMessages, setChatMessages] = useState([])
   const chatMessagesRef = useRef(chatMessages)
   chatMessagesRef.current = chatMessages
@@ -1115,6 +1118,19 @@ function ChatbotWidgetInner() {
     }
   }, [])
 
+  // Switching between "Chat with Nurse" and "Chat with Dentist" must load a
+  // different thread. Clear the previous conversation/messages immediately so
+  // the other team's messages are never displayed — and, critically, so an
+  // optimistic send can't fire while `conversation.id` still points at the
+  // wrong thread.
+  useEffect(() => {
+    conversationIdRef.current = null
+    setConversation(null)
+    setChatMessages([])
+    setChatStatus(null)
+    setLiveHasNewScrolledUp(false)
+  }, [chatRole])
+
   // ── Live Chat Polling (every 7 seconds while the panel is open; paused when hidden or offline) ──
   useEffect(() => {
     if (!open || !chatRole || !canUseChat) return
@@ -1130,6 +1146,13 @@ function ChatbotWidgetInner() {
         ])
         if (isMounted) {
           if (convRes.data) {
+            const incoming = convRes.data.messages || []
+            // If the fetched thread differs from the one on screen (e.g. the
+            // role switched before the reset effect's first poll landed),
+            // replace the message list outright instead of merging.
+            const threadSwitched =
+              conversationIdRef.current !== null && conversationIdRef.current !== convRes.data.id
+            conversationIdRef.current = convRes.data.id
             setConversation(prev => {
               if (!prev) return convRes.data
               if (prev.status !== convRes.data.status || prev.last_message_at !== convRes.data.last_message_at) {
@@ -1138,7 +1161,7 @@ function ChatbotWidgetInner() {
               return prev
             })
             setChatMessages(prev => {
-              const incoming = convRes.data.messages || []
+              if (threadSwitched) return incoming
               const merged = mergeLiveMessages(prev, incoming)
               if (merged.length > prev.length) {
                 const lastIncoming = merged[merged.length - 1]

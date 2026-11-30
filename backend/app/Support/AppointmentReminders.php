@@ -132,39 +132,8 @@ final class AppointmentReminders
             $sent++;
         }
 
-        if ($due1h && self::claim($appointment, 'reminder_1h_sent_at')) {
-            self::notifyOrRelease(
-                $appointment->patient?->user,
-                'Appointment Starting Soon',
-                "Your {$serviceName} appointment is on {$dateTime} — about 1 hour away.",
-                $appointment,
-                'reminder_1h_sent_at',
-                email: true
-            );
-            self::bumpCounters($appointment->patient?->user_id);
-            $sent++;
-
-            // The assigned nurse/dentist gets the 1-hour heads-up too. A failure here must NOT
-            // release the claim — the patient's reminder already went out and must not repeat.
-            try {
-                if ($appointment->staff) {
-                    self::notify(
-                        $appointment->staff,
-                        'Upcoming Appointment',
-                        'You have a ' . $serviceName . ' appointment with '
-                            . ($appointment->patient?->user?->name ?? 'the patient')
-                            . " on {$dateTime}.",
-                        $appointment,
-                        staff: true
-                    );
-                }
-            } catch (\Throwable $e) {
-                Log::warning('Staff reminder notification failed', [
-                    'appointment_id' => $appointment->id,
-                    'error'          => $e->getMessage(),
-                ]);
-            }
-            self::bumpCounters($appointment->staff_id);
+        if ($due1h) {
+            $sent += self::send1hReminder($appointment);
         }
 
         if ($due30m && self::claim($appointment, 'reminder_30m_sent_at')) {
@@ -181,6 +150,92 @@ final class AppointmentReminders
         }
 
         return $sent;
+    }
+
+    /**
+     * Manually fire the 1-hour reminder for one appointment — the same patient
+     * notification + email and staff heads-up the scheduler sends, regardless of
+     * how far away the appointment is. Used by the staff "Send Reminder Now"
+     * action. The reminder_1h_sent_at claim is still recorded so the scheduler
+     * cannot send a duplicate later; an already-claimed reminder is re-sent
+     * without touching the claim (a deliberate manual resend).
+     */
+    public static function sendNow(Appointment $appointment): int
+    {
+        $appointment->loadMissing(['patient.user', 'service', 'staff']);
+
+        return self::send1hReminder($appointment, force: true);
+    }
+
+    /**
+     * Send the 1-hour reminder for one appointment. With $force the send happens
+     * even when the reminder was already claimed; without it the atomic claim is
+     * required (another process may have sent it already).
+     */
+    private static function send1hReminder(Appointment $appointment, bool $force = false): int
+    {
+        $claimedNow = self::claim($appointment, 'reminder_1h_sent_at');
+        if (! $claimedNow && ! $force) {
+            return 0;
+        }
+
+        $when = Carbon::parse($appointment->scheduled_at);
+        $serviceName = $appointment->service?->name ?? 'clinic';
+        $dateTime = $when->format('M d, Y \a\t g:i A');
+        $patientUser = $appointment->patient?->user;
+
+        if ($claimedNow) {
+            self::notifyOrRelease(
+                $patientUser,
+                'Appointment Starting Soon',
+                "Your {$serviceName} appointment is on {$dateTime} — about 1 hour away.",
+                $appointment,
+                'reminder_1h_sent_at',
+                email: true
+            );
+        } elseif ($patientUser) {
+            // Manual resend of an already-claimed reminder: deliver without
+            // releasing the claim if it fails — the original send already used it.
+            try {
+                self::notify(
+                    $patientUser,
+                    'Appointment Starting Soon',
+                    "Your {$serviceName} appointment is on {$dateTime} — about 1 hour away.",
+                    $appointment,
+                    email: true
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Appointment reminder failed', [
+                    'appointment_id' => $appointment->id,
+                    'error'          => $e->getMessage(),
+                ]);
+            }
+        }
+        self::bumpCounters($appointment->patient?->user_id);
+
+        // The assigned nurse/dentist gets the 1-hour heads-up too. A failure here must NOT
+        // release the claim — the patient's reminder already went out and must not repeat.
+        try {
+            if ($appointment->staff) {
+                self::notify(
+                    $appointment->staff,
+                    'Upcoming Appointment',
+                    'You have a ' . $serviceName . ' appointment with '
+                        . ($patientUser?->name ?? 'the patient')
+                        . " on {$dateTime}.",
+                    $appointment,
+                    staff: true
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Staff reminder notification failed', [
+                'appointment_id' => $appointment->id,
+                'error'          => $e->getMessage(),
+            ]);
+        }
+        self::bumpCounters($appointment->staff_id);
+
+        return 1;
     }
 
     /**
