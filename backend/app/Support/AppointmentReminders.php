@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Appointment reminders (24h, 1h and 30m before a confirmed appointment).
+ * Appointment reminders (24h and 1h before a confirmed appointment).
  *
  * Two entry points share the same logic:
  *  - forAll()       — the `appointments:send-reminders` artisan command (for cron/scheduler setups)
@@ -23,10 +23,10 @@ use Illuminate\Support\Facades\Mail;
  * not yet confirmed). Cancelled/completed/no_show and past appointments are excluded by the
  * status + future-time filters. Times use the application timezone (Asia/Manila).
  *
- * Each reminder is claimed atomically (reminder_24h_sent_at / reminder_1h_sent_at /
- * reminder_30m_sent_at set with a conditional UPDATE), so concurrent requests, multiple
- * users polling at once, and the artisan command can never send the same reminder twice.
- * Rescheduling clears all three columns.
+ * Each reminder is claimed atomically (reminder_24h_sent_at / reminder_1h_sent_at
+ * set with a conditional UPDATE), so concurrent requests, multiple users polling
+ * at once, and the artisan command can never send the same reminder twice.
+ * Rescheduling clears the reminder columns.
  */
 final class AppointmentReminders
 {
@@ -83,8 +83,8 @@ final class AppointmentReminders
 
     /**
      * Confirmed, still-upcoming appointments inside a reminder window.
-     * The 1h and 30m windows share the 30-minute boundary but never overlap:
-     * 1h = (30, 60] minutes away, 30m = (0, 30] minutes away (process() re-checks exactly).
+     * The 1h window covers appointments 30–60 minutes away; the final 30 minutes
+     * intentionally have no reminder (the 30-minute reminder was removed).
      */
     private static function dueQuery(Carbon $now)
     {
@@ -95,9 +95,7 @@ final class AppointmentReminders
                 // 24h window: the appointment is 23–24 hours away
                 $q->whereBetween('scheduled_at', [$now->copy()->addHours(23), $now->copy()->addHours(24)])
                 // 1h window: 30–60 minutes away
-                  ->orWhereBetween('scheduled_at', [$now->copy()->addMinutes(30), $now->copy()->addHour()])
-                // 30m window: 0–30 minutes away
-                  ->orWhereBetween('scheduled_at', [$now->copy(), $now->copy()->addMinutes(30)]);
+                  ->orWhereBetween('scheduled_at', [$now->copy()->addMinutes(30), $now->copy()->addHour()]);
             });
     }
 
@@ -110,15 +108,12 @@ final class AppointmentReminders
         $serviceName = $appointment->service?->name ?? 'clinic';
         $dateTime = $when->format('M d, Y \a\t g:i A');
 
-        // Windows are contiguous but exclusive at the shared 30-minute boundary:
-        // the 1h reminder covers (30, 60] minutes away, the 30m reminder (0, 30].
-        // An appointment can therefore never qualify for both at the same time.
+        // The 1h reminder covers (30, 60] minutes away; appointments inside the
+        // final 30 minutes get no reminder.
         $due24 = $appointment->reminder_24h_sent_at === null
             && $when->gte($now->copy()->addHours(23)) && $when->lte($now->copy()->addHours(24));
         $due1h = $appointment->reminder_1h_sent_at === null
             && $when->gt($now->copy()->addMinutes(30)) && $when->lte($now->copy()->addHour());
-        $due30m = $appointment->reminder_30m_sent_at === null
-            && $when->gt($now->copy()) && $when->lte($now->copy()->addMinutes(30));
 
         if ($due24 && self::claim($appointment, 'reminder_24h_sent_at')) {
             self::notifyOrRelease(
@@ -134,19 +129,6 @@ final class AppointmentReminders
 
         if ($due1h) {
             $sent += self::send1hReminder($appointment);
-        }
-
-        if ($due30m && self::claim($appointment, 'reminder_30m_sent_at')) {
-            self::notifyOrRelease(
-                $appointment->patient?->user,
-                'Appointment Starting Soon',
-                "Your {$serviceName} appointment is on {$dateTime} — about 30 minutes away.",
-                $appointment,
-                'reminder_30m_sent_at',
-                email: true
-            );
-            self::bumpCounters($appointment->patient?->user_id);
-            $sent++;
         }
 
         return $sent;
@@ -289,7 +271,7 @@ final class AppointmentReminders
 
     /**
      * Email the patient about their upcoming appointment. Only called for the patient's
-     * 1-hour and 30-minute reminders — never for the 24h reminder or staff notifications.
+     * 1-hour reminder — never for the 24h reminder or staff notifications.
      * Skipped entirely when no real mail transport is configured (log/array drivers).
      */
     private static function sendEmail(User $user, Appointment $appointment): void

@@ -147,7 +147,7 @@ Shared widgets (`frontend/src/components/dashboard/`) render stat cards, visit-t
 
 - **Scheduling model:** `clinic_staff_schedules` defines each staff member's weekly working hours (`day_of_week`, `start_time`, `end_time`, `is_available`); `clinic_staff_unavailability` blackouts specific dates. Overlapping schedule rows are prevented by validation and a cleanup migration.
 - **Slot engine:** `ClinicStaffScheduleController@slots`/`availableDates` computes bookable slots per staff/date; `POST /api/appointments` is throttled (`booking`) and validates against unavailability and existing bookings.
-- **Lifecycle:** statuses (scheduled → confirmed/in-progress/completed/cancelled), reschedule endpoint, `is_read` flags for staff, `reminder_24h_sent_at`/`reminder_1h_sent_at`/`reminder_30m_sent_at` columns support scheduled reminder notifications.
+- **Lifecycle:** statuses (scheduled → confirmed/in-progress/completed/cancelled), reschedule endpoint, `is_read` flags for staff, `reminder_24h_sent_at`/`reminder_1h_sent_at` columns support scheduled reminder notifications.
 
 ### 3.6 Clinic Inventory Management
 
