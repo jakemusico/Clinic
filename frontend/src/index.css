@@ -1345,19 +1345,8 @@ textarea:focus {
   }
 }
 
-/* When showing form views (Consultations, Dental), disable outer scroll and enable form internal scroll */
-.dashboard-page-body:has(> .dashboard-content-card > div > div > .consult-inline) {
-  overflow: hidden !important;
-  overflow-y: hidden !important;
-}
-
-.dashboard-content-card:has(> div > div > .consult-inline) {
-  overflow: hidden !important;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1;
-}
+/* Consultation form pages scroll with the main page body — no nested scroll trap.
+   (Previously the page body was frozen and only .consult-body scrolled.) */
 
 /* Content card wrapper (rounded top-left corner) */
 .dashboard-content-card {
@@ -8201,9 +8190,6 @@ img, video { max-width: 100%; }
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .consult-modal-card {
@@ -8238,14 +8224,11 @@ img, video { max-width: 100%; }
 
 .consult-modal-card .consult-body { overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
 
-/* inline form (page-embedded): enable scrolling and add bottom padding for sticky footer */
+/* inline form (page-embedded): flows with the page scroll; bottom padding keeps
+   content clear of the sticky footer while it is pinned during scroll */
 .consult-inline .consult-body {
-  overflow-y: auto;
   flex: 1;
-  min-height: 0;
-  -webkit-overflow-scrolling: touch;
   padding-bottom: 5rem; /* Space for sticky footer */
-  overscroll-behavior: contain;
 }
 
 /* bottom bar: Cancel / Save always visible */

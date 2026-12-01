@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { useSilentRefresh } from '../hooks/useSilentRefresh'
 import { toast } from 'react-hot-toast'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout'
@@ -172,8 +173,8 @@ export default function NotificationsPage() {
   const [openMenuId, setOpenMenuId]                   = useState(null)
   const menuContainerRef = useRef(null)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data } = await notificationsApi.list()
       const isStaff = ['clinic_staff', 'nurse', 'dentist'].includes(user?.role)
@@ -186,9 +187,9 @@ export default function NotificationsPage() {
       })
       setNotifications(list)
     } catch {
-      toast.error('Failed to load notifications.')
+      if (!silent) toast.error('Failed to load notifications.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -200,6 +201,9 @@ export default function NotificationsPage() {
       window.removeEventListener('notifications-updated', handleUpdate)
     }
   }, [])
+
+  // Silent background refresh: new notifications appear in place.
+  useSilentRefresh(() => { invalidate('notifications'); load(true) })
 
   // Close three-dot menu on outside click
   useEffect(() => {

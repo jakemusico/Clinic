@@ -6,6 +6,8 @@ import { useAuth } from '../../context/AuthContext'
 import { CardFallback, LoadError } from '../../components/dashboard/Fallbacks'
 import { getApiErrorMessage } from '../../utils/apiError'
 import useLatestRequest, { isRequestCanceled } from '../../hooks/useLatestRequest'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
+import { invalidate } from '../../api/referenceCache'
 import { formatAppointmentDate, formatAppointmentTime } from '../../utils/dateUtils'
 import { EMPTY } from '../../utils/emptyValue'
 import { TableSkeleton } from '../../components/ui/Skeleton'
@@ -34,7 +36,7 @@ export default function FacultyDashboard() {
 
   // ONE request for the whole dashboard: counts, appointments, notifications and calendar events
   const latest = useLatestRequest()
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     const req = latest.begin()   // a reload while one is running: only the newest answer is shown
     try {
       setError('')
@@ -44,7 +46,7 @@ export default function FacultyDashboard() {
     } catch (e) {
       if (isRequestCanceled(e) || !req.isCurrent()) return
       console.error('Failed to load dashboard', e)
-      setError(getApiErrorMessage(e, 'Could not load your dashboard.'))
+      if (!silent) setError(getApiErrorMessage(e, 'Could not load your dashboard.'))
     } finally {
       if (req.isCurrent()) setLoading(false)
     }
@@ -53,6 +55,9 @@ export default function FacultyDashboard() {
   useEffect(() => {
     load()
   }, [load])
+
+  // Silent background refresh: status changes appear without a skeleton.
+  useSilentRefresh(() => { invalidate('dashboard'); load(true) })
 
   const retry = () => { setLoading(true); load() }
   const failed = Boolean(error) && !data   // nothing to show: the cards must not read as zeros

@@ -620,11 +620,19 @@ class AppointmentController extends Controller
             return response()->json(['message' => 'Reminders can only be sent for confirmed appointments.'], 422);
         }
 
-        $sent = AppointmentReminders::sendNow($appointment);
+        $validated = $request->validate([
+            'type' => ['nullable', 'string', 'in:24h,1h'],
+        ]);
+        $type = $validated['type'] ?? '1h';
+
+        $sent = AppointmentReminders::sendNow($appointment, $type);
 
         return response()->json([
-            'message' => $sent > 0 ? '1-hour reminder sent.' : 'Reminder could not be sent (no patient account).',
+            'message' => $sent > 0
+                ? ($type === '24h' ? '24-hour reminder sent.' : '1-hour reminder sent.')
+                : 'Reminder could not be sent (no patient account).',
             'sent'    => $sent,
+            'type'    => $type,
         ]);
     }
 

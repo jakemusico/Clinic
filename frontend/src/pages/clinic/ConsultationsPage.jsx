@@ -14,6 +14,7 @@ import { defaultRange } from '../../utils/dateRange'
 import { serviceNameOf } from '../../utils/emptyValue'
 import { formatDateLong, toDateKey } from '../../utils/dateUtils'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 
 // One row shape for medical and dental consultations so the list, stats and filters
@@ -74,8 +75,8 @@ export default function ConsultationsPage() {
   // One shared formatter (utils/dateUtils): the same day as the one chosen in the form
   const formatDate = formatDateLong
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data } = await recordsApi.list({
         with_stats: 1,
@@ -101,13 +102,16 @@ export default function ConsultationsPage() {
         setFilterOptions(data.stats.filter_options || { services: [], staff: [] })
       }
     } catch {
-      toast.error('Failed to load consultation records.')
+      if (!silent) toast.error('Failed to load consultation records.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [page, pageSize, range.from, range.to, debouncedSearch, filterService, filterStaff])
 
   useEffect(() => { load() }, [load])
+
+  // Silent background refresh: new/updated records appear without a skeleton.
+  useSilentRefresh(() => load(true))
 
   // Handle navigation from "Start Consultation" on Appointments page
   useEffect(() => {

@@ -14,6 +14,8 @@ import DentalIcon from '../../components/DentalIcon'
 import { EMPTY } from '../../utils/emptyValue'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import useSubmitLock from '../../hooks/useSubmitLock'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
+import { invalidate } from '../../api/referenceCache'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 
 const STATUS_BADGES = {
@@ -717,6 +719,16 @@ export default function AppointmentsPage() {
   }
 
   useEffect(() => { loadInitialData() }, [])
+
+  // Silent background refresh: appointment confirmations/cancellations made by
+  // the clinic appear in place — appointments only, profile is not re-fetched.
+  useSilentRefresh(async () => {
+    invalidate('appointments')
+    try {
+      const appRes = await appointmentsApi.list()
+      setAppointments(appRes.data.appointments || [])
+    } catch { /* retried on the next tick */ }
+  })
 
   // Services of the chosen kind of care (Medical or Dental): the API does the filtering
   useEffect(() => {

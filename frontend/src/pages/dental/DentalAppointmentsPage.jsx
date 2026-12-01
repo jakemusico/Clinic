@@ -13,6 +13,9 @@ import { defaultRange } from '../../utils/dateRange'
 import Avatar from '../../components/Avatar'
 import { EMPTY } from '../../utils/emptyValue'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
+import { invalidate } from '../../api/referenceCache'
+import ReminderMenu from '../../components/ReminderMenu'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 
 const STATUS_BADGES = {
@@ -43,6 +46,8 @@ export default function DentalAppointmentsPage() {
   const [total, setTotal]                     = useState(0)
   const [statusCounts, setStatusCounts]       = useState({})
   const [range, setRange]                     = useState(defaultRange)
+  const [sendingReminderId, setSendingReminderId] = useState(null)
+  const [reminderMenuFor, setReminderMenuFor] = useState(null)
 
   useEffect(() => {
     fetchAppointments()
@@ -64,9 +69,9 @@ export default function DentalAppointmentsPage() {
     }
   }, [highlightId, appointments])
 
-  const fetchAppointments = async () => {
+  const fetchAppointments = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const res = await appointmentsApi.list({
         appointment_type: 'dental',
         page,
@@ -81,9 +86,26 @@ export default function DentalAppointmentsPage() {
       setTotal(res.data.total || 0)
       setStatusCounts(res.data.status_counts || {})
     } catch (err) {
-      toast.error('Failed to load dental appointments.')
+      if (!silent) toast.error('Failed to load dental appointments.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
+    }
+  }
+
+  // Silent background refresh: status changes appear in place, no skeleton.
+  useSilentRefresh(() => { invalidate('appointments'); fetchAppointments(true) })
+
+  const handleSendReminder = async (appt, type = '1h') => {
+    setReminderMenuFor(null)
+    setSendingReminderId(appt.id)
+    try {
+      const { data } = await appointmentsApi.sendReminder(appt.id, type)
+      toast.success(data.message || 'Reminder sent.')
+      window.dispatchEvent(new Event('appointments-updated'))
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to send reminder.')
+    } finally {
+      setSendingReminderId(null)
     }
   }
 
@@ -244,6 +266,24 @@ export default function DentalAppointmentsPage() {
                             )}
 
                             {appt.status === 'confirmed' && (
+                              <>
+                              <button
+                                className="btn-secondary"
+                                style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                                title="Send an appointment reminder now (notification + email)"
+                                disabled={sendingReminderId === appt.id}
+                                onClick={(e) => setReminderMenuFor(
+                                  reminderMenuFor?.id === appt.id ? null : { id: appt.id, rect: e.currentTarget.getBoundingClientRect() }
+                                )}
+                              >
+                                {sendingReminderId === appt.id ? <span className="btn-spinner" /> : 'Send Reminder ▾'}
+                              </button>
+                              <ReminderMenu
+                                anchor={reminderMenuFor?.id === appt.id ? reminderMenuFor : null}
+                                loading={sendingReminderId === appt.id}
+                                onClose={() => setReminderMenuFor(null)}
+                                onSelect={(type) => handleSendReminder(appt, type)}
+                              />
                               <button
                                 onClick={() => navigate(`/dental/consultations?appointment_id=${appt.id}&patient_id=${appt.patient_id}`, { state: { appointment: appt } })}
                                 className="btn-primary"
@@ -251,6 +291,7 @@ export default function DentalAppointmentsPage() {
                               >
                                 Start Consultation
                               </button>
+                              </>
                             )}
 
                             {appt.status === 'completed' && (

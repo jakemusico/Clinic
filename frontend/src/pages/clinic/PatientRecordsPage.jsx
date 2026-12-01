@@ -12,6 +12,7 @@ import { ORG_COLUMN_LABEL, ORG_SEARCH_PLACEHOLDER, orgLabel, orgSearchText } fro
 import { formatDateLong as formatDate, toDateKey, todayISO } from '../../utils/dateUtils'
 import { buildRoleOptions, filterPatientsByRole } from '../../utils/roleHelper'
 import { TableSkeleton } from '../../components/ui/Skeleton'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
 
 const byNewestVisit = (a, b) => (toDateKey(b.visit_date) || '').localeCompare(toDateKey(a.visit_date) || '')
 
@@ -148,8 +149,8 @@ export default function PatientRecordsPage() {
   const [pageSize, setPageSize]                 = useState(10)
   const [selectedPatient, setSelectedPatient]   = useState(null)
 
-  const loadData = async () => {
-    setLoading(true)
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const [recordsRes, patientsRes] = await Promise.all([
         recordsApi.list(),
@@ -191,11 +192,13 @@ export default function PatientRecordsPage() {
 
       setPatients(Array.from(patientMap.values()))
     } catch {
-      toast.error('Failed to load patient directory.')
+      if (!silent) toast.error('Failed to load patient directory.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
+
+  useSilentRefresh(() => loadData(true))
 
   useEffect(() => {
     loadData()

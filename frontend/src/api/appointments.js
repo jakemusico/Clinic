@@ -14,7 +14,7 @@ export const appointmentsApi = {
   create:         (data)   => api.post('/appointments', data).then(refresh),
   reschedule:     (id, data) => api.put(`/appointments/${id}/reschedule`, data).then(refresh),
   updateStatus:   (id, data) => api.patch(`/appointments/${id}/status`, data).then(refresh),
-  sendReminder:   (id)      => api.post(`/appointments/${id}/send-reminder`).then(refresh),
+  sendReminder:   (id, type = '1h') => api.post(`/appointments/${id}/send-reminder`, { type }).then(refresh),
   staffList:      (params) => api.get('/clinic/staff-list', { params }),
   slots:          (params) => api.get('/appointments/slots', { params }),
   availableDates: (params) => api.get('/appointments/available-dates', { params }),

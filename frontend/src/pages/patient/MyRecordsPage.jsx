@@ -10,6 +10,7 @@ import Avatar from '../../components/Avatar'
 import DentalIcon from '../../components/DentalIcon'
 import { EMPTY, serviceLabel } from '../../utils/emptyValue'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 
 const Icon = ({ d, size = 16 }) => (
@@ -309,8 +310,8 @@ export default function MyRecordsPage() {
   const [viewMedicalRecord, setViewMedicalRecord] = useState(null)
   const [viewDentalRecord, setViewDentalRecord]   = useState(null)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const [mRes, dRes] = await Promise.all([
         recordsApi.list(),
@@ -319,13 +320,16 @@ export default function MyRecordsPage() {
       setMedicalRecords(mRes.data.records || [])
       setDentalRecords(dRes.data.consultations || [])
     } catch {
-      toast.error('Failed to load health records.')
+      if (!silent) toast.error('Failed to load health records.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => { load() }, [])
+
+  // Silent background refresh: new records appear without a skeleton.
+  useSilentRefresh(() => load(true))
 
   const filteredMedical = medicalRecords.filter(r =>
     (r.diagnosis || '').toLowerCase().includes(debouncedSearch.toLowerCase()) ||

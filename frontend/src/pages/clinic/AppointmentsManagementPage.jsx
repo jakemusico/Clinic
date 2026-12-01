@@ -13,6 +13,9 @@ import { defaultRange } from '../../utils/dateRange'
 import Avatar from '../../components/Avatar'
 import { EMPTY } from '../../utils/emptyValue'
 import useSubmitLock from '../../hooks/useSubmitLock'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
+import { invalidate } from '../../api/referenceCache'
+import ReminderMenu from '../../components/ReminderMenu'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 
@@ -183,9 +186,10 @@ export default function AppointmentsManagementPage() {
   const [statusCounts, setStatusCounts] = useState({})
   const [range, setRange]             = useState(defaultRange)
   const [sendingReminderId, setSendingReminderId] = useState(null)
+  const [reminderMenuFor, setReminderMenuFor] = useState(null)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const { data } = await appointmentsApi.list({
         appointment_type: 'medical',
@@ -200,11 +204,15 @@ export default function AppointmentsManagementPage() {
       setLastPage(data.last_page || 1)
       setTotal(data.total || 0)
       setStatusCounts(data.status_counts || {})
-    } catch { toast.error('Failed to load appointments.') }
-    finally { setLoading(false) }
+    } catch { if (!silent) toast.error('Failed to load appointments.') }
+    finally { if (!silent) setLoading(false) }
   }
 
   useEffect(() => { load() }, [page, pageSize, filter, debouncedSearch, range.from, range.to])
+
+  // Silent background refresh (every ~6s while visible + on tab focus): status
+  // changes appear in place — no skeleton, filters/pagination untouched.
+  useSilentRefresh(() => { invalidate('appointments'); load(true) })
 
   // Mark this desk's appointments as read once per visit — doing it inside load()
   // fired a POST + badge refetch on every page turn, filter and keystroke.
@@ -233,10 +241,11 @@ export default function AppointmentsManagementPage() {
     } catch { toast.error(`Failed to mark appointment as ${status}.`) }
   }
 
-  const handleSendReminder = async (a) => {
+  const handleSendReminder = async (a, type = '1h') => {
+    setReminderMenuFor(null)
     setSendingReminderId(a.id)
     try {
-      const { data } = await appointmentsApi.sendReminder(a.id)
+      const { data } = await appointmentsApi.sendReminder(a.id, type)
       toast.success(data.message || 'Reminder sent.')
       window.dispatchEvent(new Event('appointments-updated'))
     } catch (err) {
@@ -409,15 +418,25 @@ export default function AppointmentsManagementPage() {
                             )}
 
                             {a.status === 'confirmed' && (
-                              <button
-                                className="btn-secondary"
-                                style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
-                                title="Send the 1-hour reminder now (notification + email)"
-                                disabled={sendingReminderId === a.id}
-                                onClick={() => handleSendReminder(a)}
-                              >
-                                {sendingReminderId === a.id ? <span className="btn-spinner" /> : 'Send Reminder'}
-                              </button>
+                              <>
+                                <button
+                                  className="btn-secondary"
+                                  style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                                  title="Send an appointment reminder now (notification + email)"
+                                  disabled={sendingReminderId === a.id}
+                                  onClick={(e) => setReminderMenuFor(
+                                    reminderMenuFor?.id === a.id ? null : { id: a.id, rect: e.currentTarget.getBoundingClientRect() }
+                                  )}
+                                >
+                                  {sendingReminderId === a.id ? <span className="btn-spinner" /> : 'Send Reminder ▾'}
+                                </button>
+                                <ReminderMenu
+                                  anchor={reminderMenuFor?.id === a.id ? reminderMenuFor : null}
+                                  loading={sendingReminderId === a.id}
+                                  onClose={() => setReminderMenuFor(null)}
+                                  onSelect={(type) => handleSendReminder(a, type)}
+                                />
+                              </>
                             )}
 
                             {a.status === 'confirmed' && canConsult && (

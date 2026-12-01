@@ -8,6 +8,8 @@ import { EMPTY } from '../../utils/emptyValue'
 import { CardFallback, ChartsFallback, LoadError } from '../../components/dashboard/Fallbacks'
 import { getApiErrorMessage } from '../../utils/apiError'
 import useLatestRequest, { isRequestCanceled } from '../../hooks/useLatestRequest'
+import { useSilentRefresh } from '../../hooks/useSilentRefresh'
+import { invalidate } from '../../api/referenceCache'
 
 // The charts (recharts) and the calendar are the heaviest parts of the page: load them as
 // separate chunks so the stat cards and the table can appear first.
@@ -29,10 +31,10 @@ export default function AdminDashboard() {
 
   const latest = useLatestRequest()
 
-  const fetchDashboardData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async (silent = false) => {
     const req = latest.begin()   // switching the period quickly: only the newest answer is shown
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       setError('')
       const res = await dashboardApi.admin({ period, month, year, ...(symptomType !== 'all' && { type: symptomType }) }, { signal: req.signal })
       if (!req.isCurrent()) return
@@ -40,15 +42,18 @@ export default function AdminDashboard() {
     } catch (err) {
       if (isRequestCanceled(err) || !req.isCurrent()) return
       console.error('Failed to load admin dashboard:', err)
-      setError(getApiErrorMessage(err, 'Could not load the dashboard.'))
+      if (!silent) setError(getApiErrorMessage(err, 'Could not load the dashboard.'))
     } finally {
-      if (req.isCurrent()) setLoading(false)
+      if (req.isCurrent() && !silent) setLoading(false)
     }
   }, [latest, period, month, year, symptomType])
 
   useEffect(() => {
     fetchDashboardData()
   }, [fetchDashboardData])
+
+  // Silent background refresh: status changes appear without a skeleton.
+  useSilentRefresh(() => { invalidate('dashboard'); fetchDashboardData(true) })
 
   const stats = data?.stats || {}
   const failed = Boolean(error) && !data   // nothing to show: the cards must not read as zeros

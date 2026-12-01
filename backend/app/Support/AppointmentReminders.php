@@ -115,16 +115,8 @@ final class AppointmentReminders
         $due1h = $appointment->reminder_1h_sent_at === null
             && $when->gt($now->copy()->addMinutes(30)) && $when->lte($now->copy()->addHour());
 
-        if ($due24 && self::claim($appointment, 'reminder_24h_sent_at')) {
-            self::notifyOrRelease(
-                $appointment->patient?->user,
-                'Appointment Reminder',
-                "Reminder: your {$serviceName} appointment is on {$dateTime}.",
-                $appointment,
-                'reminder_24h_sent_at'
-            );
-            self::bumpCounters($appointment->patient?->user_id);
-            $sent++;
+        if ($due24) {
+            $sent += self::send24hReminder($appointment);
         }
 
         if ($due1h) {
@@ -135,18 +127,63 @@ final class AppointmentReminders
     }
 
     /**
-     * Manually fire the 1-hour reminder for one appointment — the same patient
-     * notification + email and staff heads-up the scheduler sends, regardless of
-     * how far away the appointment is. Used by the staff "Send Reminder Now"
-     * action. The reminder_1h_sent_at claim is still recorded so the scheduler
-     * cannot send a duplicate later; an already-claimed reminder is re-sent
-     * without touching the claim (a deliberate manual resend).
+     * Manually fire a reminder for one appointment — the same notification the
+     * scheduler sends, regardless of how far away the appointment is. Used by
+     * the staff "Send Reminder" action. $type is '24h' or '1h' (default '1h').
+     * The reminder's sent_at claim is still recorded so the scheduler cannot
+     * send a duplicate later; an already-claimed reminder is re-sent without
+     * touching the claim (a deliberate manual resend).
      */
-    public static function sendNow(Appointment $appointment): int
+    public static function sendNow(Appointment $appointment, string $type = '1h'): int
     {
         $appointment->loadMissing(['patient.user', 'service', 'staff']);
 
-        return self::send1hReminder($appointment, force: true);
+        return $type === '24h'
+            ? self::send24hReminder($appointment, force: true)
+            : self::send1hReminder($appointment, force: true);
+    }
+
+    /**
+     * Send the 24-hour reminder for one appointment. With $force the send
+     * happens even when the reminder was already claimed; without it the atomic
+     * claim is required (another process may have sent it already).
+     */
+    private static function send24hReminder(Appointment $appointment, bool $force = false): int
+    {
+        $claimedNow = self::claim($appointment, 'reminder_24h_sent_at');
+        if (! $claimedNow && ! $force) {
+            return 0;
+        }
+
+        $when = Carbon::parse($appointment->scheduled_at);
+        $serviceName = $appointment->service?->name ?? 'clinic';
+        $dateTime = $when->format('M d, Y \a\t g:i A');
+        $patientUser = $appointment->patient?->user;
+        $message = "Reminder: your {$serviceName} appointment is on {$dateTime}.";
+
+        if ($claimedNow) {
+            self::notifyOrRelease(
+                $patientUser,
+                'Appointment Reminder',
+                $message,
+                $appointment,
+                'reminder_24h_sent_at'
+            );
+        } elseif ($patientUser) {
+            // Manual resend of an already-claimed reminder: deliver without
+            // releasing the claim if it fails — the original send already used it.
+            try {
+                self::notify($patientUser, 'Appointment Reminder', $message, $appointment);
+            } catch (\Throwable $e) {
+                Log::warning('Appointment reminder failed', [
+                    'appointment_id' => $appointment->id,
+                    'error'          => $e->getMessage(),
+                ]);
+            }
+        }
+        self::bumpCounters($appointment->patient?->user_id);
+
+        return 1;
     }
 
     /**
